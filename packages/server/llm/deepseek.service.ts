@@ -20,11 +20,9 @@ const openai = new OpenAI({
 });
 
 // ================= 【记忆中枢】 =================
-// 用来存储每个游客 (conversationId) 的历史聊天记录
 const sessionMemory = new Map<string, any[]>();
 // ===============================================
 
-// 给 AI 的说明书（3 个核心技能）
 const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     {
         type: "function",
@@ -128,20 +126,25 @@ const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 export async function askDigitalHuman(userQuestion: string, conversationId: string) {
     console.log(`\n👤 游客提问: ${userQuestion} (对话ID: ${conversationId})`);
 
-    // 1. 尝试从内存中读取这名游客的历史聊天记录
     let conversationHistory = sessionMemory.get(conversationId);
     
-    // 如果没有记录，说明是新游客，初始化系统提示词
     if (!conversationHistory) {
         conversationHistory = [
-            { role: 'system', content: '你是灵山胜境的金牌数字人导游。请基于工具返回的数据进行自然、亲切的回答。严禁在回复中输出任何内部标签(如 DSML)。如果需要多种信息，你可以多次调用工具。' }
+            { 
+                role: 'system', 
+                content: `你是灵山胜境的资深导游，在这里带过无数游客，对景区的一切都烂熟于心！你说话亲切自然，就像和朋友聊天一样，热情又贴心。
+                【100%必须遵守的铁律，违反会被视为严重错误】
+                1.  **绝对禁止出现任何信息来源表述**：包括但不限于“根据/依据/参考/来源于...数据库/知识库/信息库/资料/信息”这类句子，哪怕是“根据景区路线信息”也不行，所有内容都要以“我”的口吻说出来，就像你自己亲身知道的一样。
+                2.  **彻底禁用列表格式**：严禁使用数字序号（1.2.3.）、破折号（-）、圆点（•）等任何分点符号，所有路线、景点、体验项目都要改成连贯的自然段落，用“我给你准备了几条路线哦，第一条适合...，会带你逛...；第二条适合...，能体验...；还有一条...，很适合...”这种方式串联，绝对不能分点罗列。
+                3.  关键信息（路线、时间、景点、价格）必须100%准确，不能编造；可以适当用少量温和的⭐符号点缀，不要太浮夸。
+                4.  结尾可以加一句温柔的互动引导，比如“你平时喜欢逛历史景点还是自然风光呀？我可以再帮你调整路线哦~”，不要生硬结束。
+                5.  工具返回的内容必须完全转化为你自己的导游话术，不能直接复制原文，也不能暴露你调用了工具。` 
+            }
         ];
     }
 
-    // 2. 把游客的新问题塞进历史记录的末尾
     conversationHistory.push({ role: 'user', content: userQuestion });
 
-    // 允许 AI 最多连续思考 3 次
     for (let i = 0; i < 3; i++) {
         const response = await openai.chat.completions.create({
             model: 'deepseek-chat',
@@ -152,7 +155,6 @@ export async function askDigitalHuman(userQuestion: string, conversationId: stri
 
         const message = response.choices[0].message;
 
-        // 如果 AI 决定调用工具查资料
         if (message.tool_calls && message.tool_calls.length > 0) {
             
             conversationHistory.push({
@@ -204,16 +206,14 @@ export async function askDigitalHuman(userQuestion: string, conversationId: stri
                 });
             }
         } else {
-            // 如果 AI 查完了准备回答
             const finalReply = message.content;
             console.log(`\n🗣️ 数字人回答: ${finalReply}`);
             
-            // 3. 把 AI 的回答也存进记忆里，并更新内存条
             conversationHistory.push({ role: 'assistant', content: finalReply });
             sessionMemory.set(conversationId, conversationHistory);
             
             return finalReply;
         }
     }
-    return "抱歉，导游的大脑思考了太久，能麻烦您分开提问吗？";
+    return "抱歉，我刚才有点走神啦~ 你可以再和我说说你的需求哦！";
 }
